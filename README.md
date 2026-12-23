@@ -37,18 +37,61 @@
 
 ---
 
-## 三、推荐上机流程（先探针、后正式）
+## 三、如何进入 U-Boot / 恢复模式
+
+先分清**三个「U-Boot 入口」**，各自的进入方式不同：
+
+| 入口 | 何时存在 | 用途 | 进入方式 |
+| :--- | :--- | :--- | :--- |
+| **原厂 U-Boot** | 装二段 U-Boot **之前** / 救砖时 | 纯内存试跑 `.uimg`、紧急还原 Env | **TTL 串口打断**（见 3.1） |
+| **ZWRT U-Boot WebUI 恢复模式** | 装好二段 U-Boot 后 | 刷 `sysupgrade` / `kernel` / `ubi`、改恢复 IP | 5 种免拆机方式（见 3.2） |
+| **ZWRT U-Boot CLI** | 装好二段 U-Boot 后 | `httpd` / `zwrtboot` / `zwrtled` / `reset` 等命令 | 恢复模式内 `telnet` 或 TTL `Ctrl-C`（见 3.2 / 3.3） |
+
+### 3.1 进入「原厂 U-Boot」（TTL 串口打断）
+
+尚未安装二段 U-Boot、或需要救砖时，只能靠串口打断原厂启动倒计时：
+
+- 用 **3.3V USB-TTL**（**严禁 5V**），只接 **`GND` / `TX` / `RX`** 三线，**不要接 `VCC` 供电脚**；
+- 串口参数：**`115200` 波特率、`8N1`、无硬件/软件流控**；
+- 通电瞬间在串口工具里**狂按 Enter / 空格**打断原厂倒计时，出现原厂 U-Boot 提示符即成功。随后可按下节做纯内存试跑，或按「救砖」章节还原 Env。
+
+### 3.2 进入「ZWRT U-Boot WebUI 恢复模式」（5 种方式，免拆机）
+
+装好二段 U-Boot 后，开机时会先有 **5 秒 LOS 红灯规律闪烁窗口（`250ms` 周期）**；若 5 秒内不触发，则自动链式引导 ZWRT / 原厂系统。窗口内支持以下 **5 种触发方式**：
+
+1. **机身按键（最常用）**：5 秒内轻按面板恢复键（`Reset` / `WPS` / `WLAN` 等，视机型而定，仅 15ms 防抖），看到 **LOS 灯转为 `80ms` 快速急闪**即松手，立刻进 WebUI；通电前按住按键同样有效，急闪松手即可。
+2. **网络远程拦截（免起身按键）**：5 秒窗口内 LAN 网线在线时，U-Boot 自动监听 **UDP `:37541`** 拦截包，发包即可触发。
+3. **零磨损 Warm-Cookie 热重启**：Linux 下向 `/chosen/zwrt,warm-cookie` 对应的保留物理地址写入 `"SYZH"` 标记后 `reboot`，下次重启**零 Flash 写入**直进 WebUI（`ZX279133`：`0x8f9fff80`；`ZX279132`：`0x9fffff80`）。
+4. **TTL 串口打断**：5 秒窗口内串口按 **Enter / 空格**（或任意可见字符）直接进 WebUI Failsafe；按 **`Ctrl-C`** 则退回 U-Boot CLI。
+5. **只读探针版（`*_probe`）**：`100%` 锁死 Flash 写操作，且**开机无条件自动进 WebUI**，专用于新机型上电摸底（本仓 `zwrt-uboot-install-d849n_probe` 即为此类）。
+
+### 3.3 进入恢复模式后的连接与常用命令
+
+- **内置服务**：HTTP `:80` + DHCP `:67` + DNS `:53` + Telnet `:23`。电脑网线直连任意 LAN 口（含 2.5G LAN1 与千兆 LAN2~4），自动获取地址后浏览器打开 **`http://192.168.1.1`** 或 **`http://failsafe.lan`**；未拿到 DHCP 时把电脑网卡设同网段静态 IP（如 `192.168.1.2/24`）。
+- **进 U-Boot CLI**：`telnet 192.168.1.1`（免拆机），或 TTL 串口在 5 秒窗口按 `Ctrl-C`。常用命令：
+  ```text
+  httpd            # 手动启动 WebUI + DHCP + Telnet + DNS 恢复服务
+  zwrtboot auto    # 执行标准 5 秒窗口 + 自动引导 ZWRT 内核
+  zwrtled          # 测试面板 LED / 移位寄存器指示灯
+  reset            # 软重启
+  ```
+- **永久改恢复 IP**：重新运行安装器加 `--ip 192.168.<0..254>.1`（幂等更新，不动原厂 Env）。
+
+---
+
+## 四、推荐上机流程（先探针、后正式）
 
 三机型均属「推演适配、待真机首测」，**务必按风险从低到高推进**：
 
-1. **纯内存试跑（0 写 Flash）**：TTL 进原厂 U-Boot，用 `.uimg` 起一次二段 U-Boot：
+1. **纯内存试跑（0 写 Flash）**：按 3.1 用 TTL 打断原厂 U-Boot，用 `.uimg` 起一次二段 U-Boot（`.uimg` 可从安装器 `--export-uimg` 抽出，电脑设静态 IP `192.168.1.100` 并架 TFTP）：
    ```text
    setenv ipaddr 192.168.1.1; setenv serverip 192.168.1.100
-   tftpboot 0x81000000 u-boot-zwrt-<board>.uimg
-   # 新版原厂 U-Boot (V3.0.6+)：
-   bootm start 0x81000000; bootm loados; bootm go
-   # 旧版 V2.0.x 若不支持上述子命令，跳过 0x40 字节 uImage 头直跳：
-   go 0x81000040
+   # 注意：.uimg 入口为 0x81000000，必须下载到 0x89200000 避免内存自覆盖！
+   tftpboot 0x89200000 u-boot-zwrt-<board>.uimg
+   bootm start 0x89200000; bootm loados; dcache flush; icache flush
+   # 新版原厂 U-Boot (V3.0.6+) 任选其一：bootm go httpd / bootm go wps / bootm go
+   bootm go httpd
+   # 旧版 V2.0.x 若不支持 bootm go：go 81000000 httpd
    ```
    确认 SPI-NAND 识别、网口 / WebUI、内核引导正常；断点电即恢复，不写 Flash。
 2. **`--check` 只读体检（0 写入）**：把对应安装器传到设备 `/tmp`，检查分区布局、Stage-1/2 边界、Slot A/B 空闲区与原厂 Env CRC32 是否全部 `PASS`：
@@ -76,7 +119,7 @@
 
 ---
 
-## 四、免拆机 Telnet 下刷入教程
+## 五、免拆机 Telnet 下刷入教程
 
 上游 README **没有单独命名「Telnet 刷入」的章节**（它用 `scp`/SSH 演示），但整条链路完全支持 Telnet。先分清两个「Telnet」，别混淆：
 
@@ -121,7 +164,7 @@
 
 ### 场景 B：装好二段 U-Boot 后，恢复模式 Telnet 刷固件
 
-进入 `httpd` 恢复模式（开机 5 秒 LOS 急闪窗口按恢复键 / 窗口内 UDP `:37541` 网络拦截 / Linux 下写 warm-cookie 热重启，均免拆机），然后：
+按 3.2 任一方式进入 `httpd` 恢复模式，然后：
 
 ```text
 telnet 192.168.1.1        # 或 http://failsafe.lan 对应的恢复 IP
@@ -133,7 +176,7 @@ telnet 192.168.1.1        # 或 http://failsafe.lan 对应的恢复 IP
 
 ---
 
-## 五、救砖（原厂一阶段 U-Boot 无损还原）
+## 六、救砖（原厂一阶段 U-Boot 无损还原）
 
 安装器**从不修改原厂 Stage-1 / Stage-2**，且已将原厂 `bootcmd` 备份在 `ub_orig_bootcmd`。若刷入后无法进入 WebUI 或卡死，接 TTL 进原厂一阶段 U-Boot：
 
@@ -148,7 +191,7 @@ reset
 
 ---
 
-## 六、触发编译
+## 七、触发编译
 
 在 `Actions → 编译 ZWRT U-Boot（D847N / F7615MV30 / D849N-CM）→ Run workflow` 手动触发：
 
