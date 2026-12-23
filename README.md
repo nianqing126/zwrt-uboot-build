@@ -1,0 +1,109 @@
+# ZWRT U-Boot 三机型云端编译（D847N / F7615MV30 / D849N-CM）
+
+基于上游 [fxfall/zwrt-uboot](https://github.com/fxfall/zwrt-uboot)（**U-Boot 2026.10**，GPL-2.0+）的 **第二阶段链式引导程序** 云端编译仓库，额外注入了移动版 SK-D849N（CM）的 DTS 适配，产出三机型的 `.uimg` 与零依赖静态单文件安装器。
+
+> 本仓库只放「移动版 D849N-CM DTS + GitHub Actions 工作流」，运行时拉取上游 `zwrt-uboot` 并自动生成对应机型配置后编译，保证始终跟随上游修复。
+
+---
+
+## 一、产物与机型
+
+从 [Releases](https://github.com/nianqing126/zwrt-uboot-build/releases) 下载（同一 Release 内含 `.uimg`、`.sym` 与安装器）：
+
+| 机型 | 安装器（静态 ARM64 ELF，内嵌 `.uimg`） | 说明 |
+| :--- | :--- | :--- |
+| Skyworth SK-D847N | `zwrt-uboot-install-sk_d847n` | 正式版，作者已内置现成配置，**待真机首测** |
+| ZTE F7615MV30 | `zwrt-uboot-install-f7615mv30` | 正式版，作者已内置现成配置，**待真机首测** |
+| Skyworth SK-D849N 移动版（CM） | `zwrt-uboot-install-d849n_probe` | **只读探针版 PROBE-RO**：0 字节写 Flash、开机无条件进 WebUI，用于零风险摸底 |
+
+> 联通版 `849n-cu` 不在本仓库编译范围内；其固件走独立的 `sk-d849n-cu-zwrt-next` 仓库。
+
+---
+
+## 二、工作原理与兼容性
+
+这是**第二阶段链式引导**，不是替换原厂 U-Boot：
+
+- 原厂 Stage-1 / Stage-2 引导代码、原厂 Env、MAC / SN、光模块与 Wi-Fi 校准分区**全部不动**；
+- 二段 U-Boot 写入 `mtd0` 尾部全 `0xFF` 空闲区（双槽 Slot A/B，严格禁止擦写原厂区），并把启动命令改为 `bootcmd=run ub_boot;<原bootcmd>`，安装时自动把原厂 `bootcmd` 备份到 Env 变量 `ub_orig_bootcmd`；
+- 内置 HTTP + DHCP + DNS + Telnet 恢复界面，支持双槽失效自动回退原厂系统。
+
+因此**兼容两种不同的系统刷机方式**：
+
+| 现有刷机方式 | 机型 | 兼容性 |
+| :--- | :--- | :--- |
+| 保留原厂固件的无损双系统（`kgapyfwy08/sk-d847n-immortalwrt`） | SK-D847N-CM / SK-D849N-CM | 链式引导只动 `mtd0` 尾部与 `bootcmd`，不碰 `kernel` / `ubi`，原厂与 ZWRT 双系统均照常启动 |
+| 替换原厂系统的单系统 | F7615MV30 | 同样只挂接在启动链前端，不影响现有 kernel/UBI 布局 |
+
+---
+
+## 三、推荐上机流程（先探针、后正式）
+
+三机型均属「推演适配、待真机首测」，**务必按风险从低到高推进**：
+
+1. **纯内存试跑（0 写 Flash）**：TTL 进原厂 U-Boot，用 `.uimg` 起一次二段 U-Boot：
+   ```text
+   setenv ipaddr 192.168.1.1; setenv serverip 192.168.1.100
+   tftpboot 0x81000000 u-boot-zwrt-<board>.uimg
+   # 新版原厂 U-Boot (V3.0.6+)：
+   bootm start 0x81000000; bootm loados; bootm go
+   # 旧版 V2.0.x 若不支持上述子命令，跳过 0x40 字节 uImage 头直跳：
+   go 0x81000040
+   ```
+   确认 SPI-NAND 识别、网口 / WebUI、内核引导正常；断点电即恢复，不写 Flash。
+2. **`--check` 只读体检（0 写入）**：把对应安装器传到设备 `/tmp`，检查分区布局、Stage-1/2 边界、Slot A/B 空闲区与原厂 Env CRC32 是否全部 `PASS`：
+   ```bash
+   chmod +x /tmp/zwrt-uboot-install-<board>
+   /tmp/zwrt-uboot-install-<board> --check
+   ```
+3. **`--flash` 持久化安装**：体检全绿后再写入，保留备份：
+   ```bash
+   /tmp/zwrt-uboot-install-<board> --flash --backup /tmp/orig.bin
+   ```
+   首次可加 `--ip 192.168.40.1` 自定义恢复 WebUI IP（范围 `192.168.<0..254>.1`）；加 `--reboot` 仅在 100% 读回校验通过后重启。
+
+安装器按 `/proc/device-tree/compatible` 做防误刷校验，不建议交叉混刷机型。
+
+### 常用参数
+
+| 动作 | 命令 | 说明 |
+| :--- | :--- | :--- |
+| 只读体检 | `--check` | 默认动作，不写 Flash |
+| 安装 / 幂等升级 | `--flash` | 自动跳过未变化块，减少 NAND 磨损 |
+| 自定义恢复 IP | `--flash --ip 192.168.40.1` | 修改内嵌 `.uimg` 的 `ZWRTIP0` 并重算 CRC32 |
+| 卸载还原原厂 | `--uninstall` | 还原 `ub_orig_bootcmd`，擦回 Slot A/B，保留原厂 Env |
+| 从备份回滚 | `--rollback /tmp/orig.bin` | 核验 Stage-1/2 一致后仅恢复 Slot A/B 与 Env |
+
+---
+
+## 四、救砖（原厂一阶段 U-Boot 无损还原）
+
+安装器**从不修改原厂 Stage-1 / Stage-2**，且已将原厂 `bootcmd` 备份在 `ub_orig_bootcmd`。若刷入后无法进入 WebUI 或卡死，接 TTL 进原厂一阶段 U-Boot：
+
+```text
+printenv ub_orig_bootcmd
+setenv bootcmd 'run ub_orig_bootcmd'
+saveenv
+reset
+```
+
+绕过二段直启进入系统后，再执行 `--uninstall` 或 `--rollback /tmp/zwrt-boot-backup-*.bin` 彻底还原；详细步骤见上游 README 的「刷入后无法进入 Web 时的 TTL 原厂 Env 紧急还原教程」。
+
+---
+
+## 五、触发编译
+
+在 `Actions → 编译 ZWRT U-Boot（D847N / F7615MV30 / D849N-CM）→ Run workflow` 手动触发：
+
+- `boards`：默认 `sk_d847n f7615mv30 d849n_probe`（`_probe` 为只读探针版）
+- `uboot_ref`：上游分支/标签，默认 `main`
+- `note`：可选的 Release 备注
+
+本地复现需交叉编译器 `aarch64-linux-gnu-*` 与 `dtc`，详见上游 `fxfall/zwrt-uboot` 的构建说明。
+
+---
+
+## 致谢
+
+- [fxfall/zwrt-uboot](https://github.com/fxfall/zwrt-uboot) — U-Boot 2026.10 链式引导、单文件安装器、L2 透传 PPU 微码与恢复 WebUI
+- [U-Boot](https://www.denx.de/wiki/U-Boot) / [OpenWrt](https://openwrt.org/)
