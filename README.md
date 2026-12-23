@@ -76,7 +76,64 @@
 
 ---
 
-## 四、救砖（原厂一阶段 U-Boot 无损还原）
+## 四、免拆机 Telnet 下刷入教程
+
+上游 README **没有单独命名「Telnet 刷入」的章节**（它用 `scp`/SSH 演示），但整条链路完全支持 Telnet。先分清两个「Telnet」，别混淆：
+
+| 场景 | Telnet 到哪 | 能做什么 | 能否装 U-Boot 本体 |
+| :--- | :--- | :--- | :--- |
+| **A. 当前 Linux 系统的 Telnet** | 原厂固件 / 已刷 ZWRT 的 Linux shell（`:23`） | 上传并运行安装器 `--check` / `--flash` | ✅ **可以，免拆机免 TTL** |
+| **B. U-Boot 恢复模式的 Telnet** | 二段 U-Boot `httpd` 恢复模式（`:23`） | 进交互式 U-Boot CLI 刷 `kernel`/`ubi` 固件、改 `zwrtip`、维护 | ❌ 这是 U-Boot CLI，不能跑安装器 ELF |
+
+### 场景 A：Telnet 进现有系统，直接刷入 U-Boot（推荐，免拆机）
+
+**前提**：当前系统已开启 Telnet（原厂固件通常需先用开 Telnet 工具/超密开启；已刷 ZWRT 则默认开 dropbear SSH，也可自行 `telnetd`）。网线与电脑同网段，电脑开 TFTP 或 HTTP 服务存放对应机型的 `zwrt-uboot-install-<board>`。
+
+1. **Telnet 登录设备**（拿 root shell）：
+   ```text
+   telnet 192.168.1.1
+   ```
+2. **把安装器传到 `/tmp`**（按设备自带的客户端二选一）：
+   ```sh
+   # 设备有 busybox tftp 客户端：
+   cd /tmp && tftp -g -r zwrt-uboot-install-sk_d847n -l zwrt-uboot-install-sk_d847n 192.168.1.100
+   # 或设备有 wget（电脑开 HTTP 服务）：
+   cd /tmp && wget http://192.168.1.100/zwrt-uboot-install-sk_d847n
+   chmod +x /tmp/zwrt-uboot-install-sk_d847n
+   ```
+3. **只读体检**（0 写入，确认布局/坏块/Env 全 PASS）：
+   ```sh
+   /tmp/zwrt-uboot-install-sk_d847n --check
+   ```
+4. **写入**：
+   ```sh
+   # 原厂系统下 boot 分区通常可写，直接执行：
+   /tmp/zwrt-uboot-install-sk_d847n --flash --backup /tmp/orig.bin
+   # 若报 mtd 只读（ZWRT/OpenWrt 的 DTS 对 u-boot/boot 设了 read-only），先解锁：
+   insmod mtd-rw i_want_a_brick=1
+   /tmp/zwrt-uboot-install-sk_d847n --flash --backup /tmp/orig.bin
+   rmmod mtd-rw
+   ```
+5. **把备份传回电脑留底**（`tftp -p -l /tmp/orig.bin 192.168.1.100` 或 `scp`），重启即链式进入二段 U-Boot。
+   - 首次可加 `--ip 192.168.40.1` 自定义恢复 WebUI IP。
+
+> 三机型仍是「推演适配、待真机首测」，能接 TTL 时仍建议先按上一节做纯内存试跑；若 Telnet 刷入后卡死，见下一节救砖。
+
+### 场景 B：装好二段 U-Boot 后，恢复模式 Telnet 刷固件
+
+进入 `httpd` 恢复模式（开机 5 秒 LOS 急闪窗口按恢复键 / 窗口内 UDP `:37541` 网络拦截 / Linux 下写 warm-cookie 热重启，均免拆机），然后：
+
+```text
+telnet 192.168.1.1        # 或 http://failsafe.lan 对应的恢复 IP
+```
+
+- 这是**交互式 U-Boot CLI**：可 `zwrtip 192.168.40.1` 改恢复 IP、`httpd` 重启恢复服务、`reset` 重启；
+- **刷固件更推荐 WebUI**：浏览器打开 `http://192.168.1.1`（或 `http://failsafe.lan`），直接上传 ZWRT `sysupgrade` / `kernel` / `ubi` 镜像，受写栅栏保护，严禁覆写原厂只读分区；
+- 未获取 DHCP 时，把电脑网卡设同网段静态 IP（如 `192.168.1.2/24`）。
+
+---
+
+## 五、救砖（原厂一阶段 U-Boot 无损还原）
 
 安装器**从不修改原厂 Stage-1 / Stage-2**，且已将原厂 `bootcmd` 备份在 `ub_orig_bootcmd`。若刷入后无法进入 WebUI 或卡死，接 TTL 进原厂一阶段 U-Boot：
 
@@ -91,7 +148,7 @@ reset
 
 ---
 
-## 五、触发编译
+## 六、触发编译
 
 在 `Actions → 编译 ZWRT U-Boot（D847N / F7615MV30 / D849N-CM）→ Run workflow` 手动触发：
 
