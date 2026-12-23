@@ -1,0 +1,126 @@
+name: 编译 ZWRT U-Boot（D847N / F7615MV30 / D849N-CM）
+
+on:
+  workflow_dispatch:
+    inputs:
+      boards:
+        description: "编译目标（BOARDS_FILTER；正式版用机型 slug，测试版加 _probe）"
+        required: true
+        default: "sk_d847n f7615mv30 d849n_probe"
+      uboot_ref:
+        description: "上游 zwrt-uboot 分支/标签（默认 main）"
+        required: false
+        default: "main"
+      note:
+        description: "Release 备注补充（可选）"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  CROSS_COMPILE: aarch64-linux-gnu-
+  UBOOT_REF: ${{ github.event.inputs.uboot_ref || 'main' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 检出定制仓（含移动版 D849N-CM DTS）
+        uses: actions/checkout@v4
+
+      - name: 安装交叉编译与 DTS 依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            device-tree-compiler libssl-dev bc bison flex make python3 file
+          aarch64-linux-gnu-gcc --version | head -1
+          dtc --version
+
+      - name: 拉取上游 zwrt-uboot
+        run: |
+          git clone --depth=1 --branch "${UBOOT_REF}" https://github.com/fxfall/zwrt-uboot.git "${GITHUB_WORKSPACE}/uboot"
+          echo "上游 HEAD: $(git -C "${GITHUB_WORKSPACE}/uboot" rev-parse --short=7 HEAD)"
+
+      - name: 注入移动版 SK-D849N (CM) DTS 并生成适配
+        working-directory: uboot
+        run: |
+          cp "${GITHUB_WORKSPACE}/dts/zx279133-skyworth-d849n.dts" tools/zwrt_zte/dts/
+          python3 tools/zwrt_zte/zwrt_dts_to_uboot.py --uboot-root "${GITHUB_WORKSPACE}/uboot"
+          echo "=== 确认移动版 849 适配已生成 ==="
+          grep -E "BOARD_MODEL|BOARD_DEF_UBI_OFF|BOARD_DEF_UBI_SIZE|BOARD_FENCE_START" board/zte/zx27913x/profiles/d849n.h
+          grep -E "CONFIG_ZWRT_BOARD_D849N|CONFIG_DEFAULT_DEVICE_TREE" configs/zte_d849n_defconfig configs/zte_d849n_probe_defconfig
+
+      - name: 编译三机型 U-Boot (.uimg)
+        working-directory: uboot
+        env:
+          BOARDS_FILTER: ${{ github.event.inputs.boards }}
+          JOBS: "4"
+        run: |
+          ./tools/zwrt_zte/build_all_zwrt_zte.sh "${GITHUB_WORKSPACE}/out"
+          echo "=== 生成的 .uimg ==="
+          ls -lh "${GITHUB_WORKSPACE}/out"/*.uimg
+
+      - name: 打包零依赖静态单文件安装器
+        working-directory: uboot
+        env:
+          STRIP: aarch64-linux-gnu-strip
+        run: |
+          mkdir -p "${GITHUB_WORKSPACE}/out/installers"
+          for img in "${GITHUB_WORKSPACE}"/out/*.uimg; do
+            base="$(basename "$img" .uimg)"
+            slug="$(printf '%s' "$base" | sed -E 's/-zx27913[23](-probe-ro)?-uboot2026.*$//')"
+            if printf '%s' "$base" | grep -q "probe-ro"; then
+              slug="${slug}_probe"
+            fi
+            echo "==> 打包安装器: ${slug} <- $(basename "$img")"
+            ./tools/zwrt_zte/build_installer.sh \
+              --board "${slug}" \
+              --cc aarch64-linux-gnu-gcc \
+              "$img" "${GITHUB_WORKSPACE}/out/installers/zwrt-uboot-install-${slug}"
+          done
+          echo "=== 安装器列表 ==="
+          ls -lh "${GITHUB_WORKSPACE}/out/installers/"
+
+      - name: 生成版本标识与 Release 说明
+        id: meta
+        run: |
+          TAG="uboot-$(date '+%Y%m%d-%H%M')-r${{ github.run_number }}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          UBOOT_HEAD="$(git -C "${GITHUB_WORKSPACE}/uboot" rev-parse --short=7 HEAD)"
+          {
+            echo "## ZWRT U-Boot 链式引导程序（三机型）"
+            echo ""
+            echo "- 上游：\`fxfall/zwrt-uboot@${UBOOT_REF}\` (\`${UBOOT_HEAD}\`)，U-Boot 2026.10"
+            echo "- 编译目标：\`${{ github.event.inputs.boards }}\`"
+            echo ""
+            echo "| 机型 | 产物 | 说明 |"
+            echo "|---|---|---|"
+            echo "| SK-D847N | \`zwrt-uboot-install-sk_d847n\` | 正式版，作者已内置现成配置（待真机验证） |"
+            echo "| ZTE F7615MV30 | \`zwrt-uboot-install-f7615mv30\` | 正式版，作者已内置现成配置（待真机验证） |"
+            echo "| SK-D849N 移动版 (cm) | \`zwrt-uboot-install-d849n_probe\` | **只读探针测试版 PROBE-RO**：0 字节写 Flash、开机无条件进 WebUI，用于零风险摸底 |"
+            echo ""
+            echo "### 使用要点"
+            echo "1. 安装器为零依赖静态 ARM64 ELF，内嵌对应机型 \`.uimg\`，按 \`/proc/device-tree/compatible\` 防误刷校验。"
+            echo "2. 三机型均属「推演适配、待真机首测」，**务必先跑 \`d849n_probe\` 探针版或用 TTL \`tftpboot 0x81000000\` 纯内存试跑**，确认 Flash 识别、网口/WebUI、内核引导正常后再刷正式版安装器。"
+            echo "3. 这是第二阶段链式引导，原厂 Stage-1/2 不动；双槽失效自动回退原厂系统，支持 \`--uninstall\` / \`--rollback\` 还原。"
+            if [ -n "${{ github.event.inputs.note }}" ]; then
+              echo ""
+              echo "### 备注"
+              echo "${{ github.event.inputs.note }}"
+            fi
+          } > "${GITHUB_WORKSPACE}/release_body.md"
+          cat "${GITHUB_WORKSPACE}/release_body.md"
+
+      - name: 发布 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ZWRT U-Boot 三机型（D847N / F7615MV30 / D849N-CM 探针版）
+          body_path: ${{ github.workspace }}/release_body.md
+          files: |
+            out/*.uimg
+            out/*.sym
+            out/installers/*
