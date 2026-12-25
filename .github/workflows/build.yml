@@ -1,4 +1,4 @@
-name: 编译 ZWRT U-Boot（D847N / F7615MV30 / D849N-CM）
+name: 编译 ZWRT U-Boot（D847N / F7615MV30 / D849N-CM / D849N-CU）
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
       boards:
         description: "编译目标（BOARDS_FILTER；正式版用机型 slug，测试版加 _probe）"
         required: true
-        default: "sk_d847n f7615mv30 d849n_probe"
+        default: "sk_d847n f7615mv30 d849n_probe d849n_cu d849n_cu_probe"
       uboot_ref:
         description: "上游 zwrt-uboot 分支/标签（默认 main）"
         required: false
@@ -52,6 +52,9 @@ jobs:
           echo "=== 确认移动版 849 适配已生成 ==="
           grep -E "BOARD_MODEL|BOARD_DEF_UBI_OFF|BOARD_DEF_UBI_SIZE|BOARD_FENCE_START" board/zte/zx27913x/profiles/d849n.h
           grep -E "CONFIG_ZWRT_BOARD_D849N|CONFIG_DEFAULT_DEVICE_TREE" configs/zte_d849n_defconfig configs/zte_d849n_probe_defconfig
+          echo "=== 确认联通版 849 CU（上游原生）适配存在 ==="
+          grep -E "BOARD_MODEL|BOARD_DEF_UBI_OFF|BOARD_DEF_UBI_SIZE|BOARD_RO_HOLE_START|BOARD_RO_HOLE_END" board/zte/zx27913x/profiles/d849n_cu.h
+          grep -E "CONFIG_ZWRT_BOARD_D849N_CU|CONFIG_DEFAULT_DEVICE_TREE" configs/zte_d849n_cu_defconfig configs/zte_d849n_cu_probe_defconfig
 
       - name: 编译三机型 U-Boot (.uimg)
         working-directory: uboot
@@ -91,7 +94,7 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           UBOOT_HEAD="$(git -C "${GITHUB_WORKSPACE}/uboot" rev-parse --short=7 HEAD)"
           {
-            echo "## ZWRT U-Boot 链式引导程序（三机型）"
+            echo "## ZWRT U-Boot 链式引导程序（四机型）"
             echo ""
             echo "- 上游：\`fxfall/zwrt-uboot@${UBOOT_REF}\` (\`${UBOOT_HEAD}\`)，U-Boot 2026.10"
             echo "- 编译目标：\`${{ github.event.inputs.boards }}\`"
@@ -101,11 +104,13 @@ jobs:
             echo "| SK-D847N | \`zwrt-uboot-install-sk_d847n\` | 正式版，作者已内置现成配置（待真机验证） |"
             echo "| ZTE F7615MV30 | \`zwrt-uboot-install-f7615mv30\` | 正式版，作者已内置现成配置（待真机验证） |"
             echo "| SK-D849N 移动版 (cm) | \`zwrt-uboot-install-d849n_probe\` | **只读探针测试版 PROBE-RO**：0 字节写 Flash、开机无条件进 WebUI，用于零风险摸底 |"
+            echo "| SK-D849N 联通版 (cu) | \`zwrt-uboot-install-d849n_cu\` | 正式版，上游原生 \`d849n_cu\` 配置（compatible \`skyworth,sk-d849n-cu\`），分区与 \`sk-d849n-cu-zwrt-next\` 固件仓一致；\`_probe\` 为只读探针版 |"
             echo ""
             echo "### 使用要点"
             echo "1. 安装器为零依赖静态 ARM64 ELF，内嵌对应机型 \`.uimg\`，按 \`/proc/device-tree/compatible\` 防误刷校验。"
-            echo "2. 三机型均属「推演适配、待真机首测」，**务必先跑 \`d849n_probe\` 探针版或用 TTL \`tftpboot 0x81000000\` 纯内存试跑**，确认 Flash 识别、网口/WebUI、内核引导正常后再刷正式版安装器。"
+            echo "2. 四机型均属「推演适配、待真机首测」，**务必先跑 \`d849n_probe\` / \`d849n_cu_probe\` 探针版或用 TTL \`tftpboot 0x89200000\` 纯内存试跑**，确认 Flash 识别、网口/WebUI、内核引导正常后再刷正式版安装器。"
             echo "3. 这是第二阶段链式引导，原厂 Stage-1/2 不动；双槽失效自动回退原厂系统，支持 \`--uninstall\` / \`--rollback\` 还原。"
+            echo "4. \`d849n_cu\` 的只读写栅栏覆盖 \`0x01800000..0x02000000\`（\`others\`/\`wlan\`/\`parameter tags\` 夹层分区），不会碰这些原厂只读分区。"
             if [ -n "${{ github.event.inputs.note }}" ]; then
               echo ""
               echo "### 备注"
@@ -118,7 +123,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: ZWRT U-Boot 三机型（D847N / F7615MV30 / D849N-CM 探针版）
+          name: ZWRT U-Boot 四机型（D847N / F7615MV30 / D849N-CM / D849N-CU）
           body_path: ${{ github.workspace }}/release_body.md
           files: |
             out/*.uimg

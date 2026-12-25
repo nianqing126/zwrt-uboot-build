@@ -1,6 +1,6 @@
-# ZWRT U-Boot 三机型云端编译（D847N / F7615MV30 / D849N-CM）
+# ZWRT U-Boot 四机型云端编译（D847N / F7615MV30 / D849N-CM / D849N-CU）
 
-基于上游 [fxfall/zwrt-uboot](https://github.com/fxfall/zwrt-uboot)（**U-Boot 2026.10**，GPL-2.0+）的 **第二阶段链式引导程序** 云端编译仓库，额外注入了移动版 SK-D849N（CM）的 DTS 适配，产出三机型的 `.uimg` 与零依赖静态单文件安装器。
+基于上游 [fxfall/zwrt-uboot](https://github.com/fxfall/zwrt-uboot)（**U-Boot 2026.10**，GPL-2.0+）的 **第二阶段链式引导程序** 云端编译仓库，额外注入了移动版 SK-D849N（CM）的 DTS 适配；联通版 SK-D849N（CU）使用上游原生 `d849n_cu` 配置，产出四机型的 `.uimg` 与零依赖静态单文件安装器。
 
 > 本仓库只放「移动版 D849N-CM DTS + GitHub Actions 工作流」，运行时拉取上游 `zwrt-uboot` 并自动生成对应机型配置后编译，保证始终跟随上游修复。
 
@@ -15,8 +15,9 @@
 | Skyworth SK-D847N | `zwrt-uboot-install-sk_d847n` | 正式版，作者已内置现成配置，**待真机首测** |
 | ZTE F7615MV30 | `zwrt-uboot-install-f7615mv30` | 正式版，作者已内置现成配置，**待真机首测** |
 | Skyworth SK-D849N 移动版（CM） | `zwrt-uboot-install-d849n_probe` | **只读探针版 PROBE-RO**：0 字节写 Flash、开机无条件进 WebUI，用于零风险摸底 |
+| Skyworth SK-D849N 联通版（CU） | `zwrt-uboot-install-d849n_cu` | 正式版，上游原生 `d849n_cu`（`skyworth,sk-d849n-cu`），分区与 `sk-d849n-cu-zwrt-next` 固件仓一致；另提供 `zwrt-uboot-install-d849n_cu_probe` 只读探针版 |
 
-> 联通版 `849n-cu` 不在本仓库编译范围内；其固件走独立的 `sk-d849n-cu-zwrt-next` 仓库。
+> 联通版 `849n-cu` 的 ZWRT **固件**仍走独立的 `sk-d849n-cu-zwrt-next` 仓库；本仓只负责其链式引导 U-Boot。
 
 ---
 
@@ -81,7 +82,7 @@
 
 ## 四、推荐上机流程（先探针、后正式）
 
-三机型均属「推演适配、待真机首测」，**务必按风险从低到高推进**：
+四机型均属「推演适配、待真机首测」，**务必按风险从低到高推进**：
 
 1. **纯内存试跑（0 写 Flash）**：按 3.1 用 TTL 打断原厂 U-Boot，用 `.uimg` 起一次二段 U-Boot（`.uimg` 可从安装器 `--export-uimg` 抽出，电脑设静态 IP `192.168.1.100` 并架 TFTP）：
    ```text
@@ -160,7 +161,7 @@
 5. **把备份传回电脑留底**（`tftp -p -l /tmp/orig.bin 192.168.1.100` 或 `scp`），重启即链式进入二段 U-Boot。
    - 首次可加 `--ip 192.168.40.1` 自定义恢复 WebUI IP。
 
-> 三机型仍是「推演适配、待真机首测」，能接 TTL 时仍建议先按上一节做纯内存试跑；若 Telnet 刷入后卡死，见下一节救砖。
+> 四机型仍是「推演适配、待真机首测」，能接 TTL 时仍建议先按上一节做纯内存试跑；若 Telnet 刷入后卡死，见下一节救砖。
 
 ### 场景 B：装好二段 U-Boot 后，恢复模式 Telnet 刷固件
 
@@ -193,9 +194,9 @@ reset
 
 ## 七、触发编译
 
-在 `Actions → 编译 ZWRT U-Boot（D847N / F7615MV30 / D849N-CM）→ Run workflow` 手动触发：
+在 `Actions → 编译 ZWRT U-Boot（D847N / F7615MV30 / D849N-CM / D849N-CU）→ Run workflow` 手动触发：
 
-- `boards`：默认 `sk_d847n f7615mv30 d849n_probe`（`_probe` 为只读探针版）
+- `boards`：默认 `sk_d847n f7615mv30 d849n_probe d849n_cu d849n_cu_probe`（`_probe` 为只读探针版；只编译联通版 849 可填 `d849n_cu d849n_cu_probe`）
 - `uboot_ref`：上游分支/标签，默认 `main`
 - `note`：可选的 Release 备注
 
