@@ -56,7 +56,7 @@ jobs:
           grep -E "BOARD_MODEL|BOARD_DEF_UBI_OFF|BOARD_DEF_UBI_SIZE|BOARD_RO_HOLE_START|BOARD_RO_HOLE_END" board/zte/zx27913x/profiles/d849n_cu.h
           grep -E "CONFIG_ZWRT_BOARD_D849N_CU|CONFIG_DEFAULT_DEVICE_TREE" configs/zte_d849n_cu_defconfig configs/zte_d849n_cu_probe_defconfig
 
-      - name: 编译三机型 U-Boot (.uimg)
+      - name: 编译目标机型 U-Boot (.uimg)
         working-directory: uboot
         env:
           BOARDS_FILTER: ${{ github.event.inputs.boards }}
