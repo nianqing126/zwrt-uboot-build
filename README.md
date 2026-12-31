@@ -1,8 +1,8 @@
-# ZWRT U-Boot 四机型云端编译（D847N / F7615MV30 / D849N-CM / D849N-CU）
+# ZWRT U-Boot 五机型云端编译（D847N / F7615MV30 / G7615 / D849N-CM / D849N-CU）
 
-基于上游 [fxfall/zwrt-uboot](https://github.com/fxfall/zwrt-uboot)（**U-Boot 2026.10**，GPL-2.0+）的 **第二阶段链式引导程序** 云端编译仓库，额外注入了移动版 SK-D849N（CM）的 DTS 适配；联通版 SK-D849N（CU）使用上游原生 `d849n_cu` 配置，产出四机型的 `.uimg` 与零依赖静态单文件安装器。
+基于上游 [fxfall/zwrt-uboot](https://github.com/fxfall/zwrt-uboot)（**U-Boot 2026.10**，GPL-2.0+）的 **第二阶段链式引导程序** 云端编译仓库，源码完全跟随上游 `main`；额外注入移动版 SK-D849N（CM）的 DTS 适配，并在云编译阶段动态打入 `patches/g7615-wifi-3v3-gpio54.patch`（G7615 V1 移动版 CM 冷启动 Wi-Fi 3.3V 供电，来自 PR #22，尚未合入上游主线）。产出五机型的 `.uimg` 与零依赖静态单文件安装器。
 
-> 本仓库只放「移动版 D849N-CM DTS + GitHub Actions 工作流」，运行时拉取上游 `zwrt-uboot` 并自动生成对应机型配置后编译，保证始终跟随上游修复。
+> 本仓库只放「移动版 D849N-CM DTS + 云编译补丁 + GitHub Actions 工作流」，运行时拉取上游 `zwrt-uboot` 并自动生成对应机型配置、应用补丁后编译，保证始终跟随上游修复；上游变更导致补丁失效时工作流会直接失败提醒同步。
 
 ---
 
@@ -14,6 +14,7 @@
 | :--- | :--- | :--- |
 | Skyworth SK-D847N | `zwrt-uboot-install-sk_d847n` | 正式版，作者已内置现成配置，**待真机首测** |
 | ZTE F7615MV30 | `zwrt-uboot-install-f7615mv30` | 正式版，作者已内置现成配置，**待真机首测** |
+| ZTE G7615 V1 移动版（CM） | `zwrt-uboot-install-g7615` | 上游主线 `g7615` 配置（compatible `zte,g7615`）+ 云编译 GPIO54 补丁，冷启动 Wi-Fi 正常；分区 12M kernel + 229M UBI |
 | Skyworth SK-D849N 移动版（CM） | `zwrt-uboot-install-d849n_probe` | **只读探针版 PROBE-RO**：0 字节写 Flash、开机无条件进 WebUI，用于零风险摸底 |
 | Skyworth SK-D849N 联通版（CU） | `zwrt-uboot-install-d849n_cu` | 正式版，上游原生 `d849n_cu`（`skyworth,sk-d849n-cu`），分区与 `sk-d849n-cu-zwrt-next` 固件仓一致；另提供 `zwrt-uboot-install-d849n_cu_probe` 只读探针版 |
 
