@@ -56,14 +56,17 @@ jobs:
           grep -E "BOARD_MODEL|BOARD_DEF_UBI_OFF|BOARD_DEF_UBI_SIZE|BOARD_RO_HOLE_START|BOARD_RO_HOLE_END" board/zte/zx27913x/profiles/d849n_cu.h
           grep -E "CONFIG_ZWRT_BOARD_D849N_CU|CONFIG_DEFAULT_DEVICE_TREE" configs/zte_d849n_cu_defconfig configs/zte_d849n_cu_probe_defconfig
 
-      - name: 应用云编译补丁（G7615 V1 移动版 Wi-Fi 3.3V GPIO54）
+      - name: 应用云编译补丁（G7615 GPIO54 / F7615MV30 BootWeb 保留区）
         working-directory: uboot
         run: |
           # U-Boot 源码完全跟随上游 main；补丁仅在云编译阶段动态打入，
           # 不修改上游源码，也不创建本地分叉分支。补丁失效时立即失败以便同步适配。
-          git apply --check "${GITHUB_WORKSPACE}/patches/g7615-wifi-3v3-gpio54.patch"
-          git apply "${GITHUB_WORKSPACE}/patches/g7615-wifi-3v3-gpio54.patch"
+          for p in g7615-wifi-3v3-gpio54.patch f7615mv30-factory-bootweb.patch; do
+            git apply --check "${GITHUB_WORKSPACE}/patches/${p}"
+            git apply "${GITHUB_WORKSPACE}/patches/${p}"
+          done
           grep -n "zwrt_g7615_wifi_3v3_enable" board/zte/zx27913x/zx27913x_board.c
+          grep -n "is_factory_f7615mv30_bootweb" tools/zwrt_zte/zwrt_uboot_install.c
 
       - name: 编译目标机型 U-Boot (.uimg)
         working-directory: uboot
@@ -106,13 +109,13 @@ jobs:
             echo "## ZWRT U-Boot 链式引导程序（五机型，跟随上游源码 + 云编译补丁）"
             echo ""
             echo "- 上游：\`fxfall/zwrt-uboot@${UBOOT_REF}\` (\`${UBOOT_HEAD}\`)，U-Boot 2026.10"
-            echo "- 云编译补丁：\`patches/g7615-wifi-3v3-gpio54.patch\`（仅云编译阶段动态打入，源码保持上游原样；作用：G7615 V1 移动版 CM 冷启动拉高 GPIO54 开启 Wi-Fi 3.3V 供电）"
+            echo "- 云编译补丁：\`patches/g7615-wifi-3v3-gpio54.patch\`（G7615 V1 移动版 CM 冷启动拉高 GPIO54 开启 Wi-Fi 3.3V 供电）、\`patches/f7615mv30-factory-bootweb.patch\`（F7615MV30 原厂 \`F7615MV30 BootWeb\` uImage @ \`0x200000..0x220000\` 识别为只读保留区，放行 guard1 并保证逐字节不变）。均仅云编译阶段动态打入，源码保持上游原样。"
             echo "- 编译目标：\`${{ github.event.inputs.boards }}\`"
             echo ""
             echo "| 机型 | 产物 | 说明 |"
             echo "|---|---|---|"
             echo "| SK-D847N | \`zwrt-uboot-install-sk_d847n\` | 正式版，作者已内置现成配置（待真机验证） |"
-            echo "| ZTE F7615MV30 | \`zwrt-uboot-install-f7615mv30\` | 正式版，作者已内置现成配置（待真机验证） |"
+            echo "| ZTE F7615MV30 | \`zwrt-uboot-install-f7615mv30\` | 正式版 + BootWeb 保留区补丁，可在原厂未改 U-Boot 上直接 \`--check\` / \`--flash\`，原厂 BootWeb 恢复镜像原样保留（内存版已真机验证正常） |"
             echo "| ZTE G7615 V1 移动版 (CM) | \`zwrt-uboot-install-g7615\` | 上游主线 \`g7615\` 配置（兼容 \`zte,g7615\`）+ 云编译 GPIO54 补丁，冷启动 Wi-Fi 正常；分区 12M kernel + 229M UBI |"
             echo "| SK-D849N 移动版 (cm) | \`zwrt-uboot-install-d849n_probe\` | **只读探针测试版 PROBE-RO**：0 字节写 Flash、开机无条件进 WebUI，用于零风险摸底 |"
             echo "| SK-D849N 联通版 (cu) | \`zwrt-uboot-install-d849n_cu\` | 正式版，上游原生 \`d849n_cu\` 配置（compatible \`skyworth,sk-d849n-cu\`），分区与 \`sk-d849n-cu-zwrt-next\` 固件仓一致；\`_probe\` 为只读探针版 |"
@@ -123,6 +126,7 @@ jobs:
             echo "3. 这是第二阶段链式引导，原厂 Stage-1/2 不动；双槽失效自动回退原厂系统，支持 \`--uninstall\` / \`--rollback\` 还原。"
             echo "4. \`d849n_cu\` 的只读写栅栏覆盖 \`0x01800000..0x02000000\`（\`others\`/\`wlan\`/\`parameter tags\` 夹层分区），不会碰这些原厂只读分区。"
             echo "5. \`g7615\` 的 GPIO54 补丁来自 PR #22，尚未合入作者主线，因此只在云编译阶段动态打入；升级上游后若补丁不再适用，工作流会直接失败提醒同步。"
+            echo "6. \`f7615mv30\` 原厂 \`mtd0\` 的 \`0x200000..0x220000\` 存放 \`F7615MV30 BootWeb\` 恢复 uImage；安装器写栅栏本就禁止擦写该区，云编译补丁仅让 audit 识别并保留它，不影响原厂 Web 恢复功能。"
             if [ -n "${{ github.event.inputs.note }}" ]; then
               echo ""
               echo "### 备注"

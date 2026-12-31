@@ -1,0 +1,70 @@
+diff --git a/tools/zwrt_zte/zwrt_uboot_install.c b/tools/zwrt_zte/zwrt_uboot_install.c
+index 02c8319a..52abc6a0 100644
+--- a/tools/zwrt_zte/zwrt_uboot_install.c
++++ b/tools/zwrt_zte/zwrt_uboot_install.c
+@@ -512,6 +512,34 @@ static bool is_valid_slot_uimg(const uint8_t *sc)
+ 	return calc_crc32(hdr, sizeof(hdr)) == rd_be32(sc + 4);
+ }
+ 
++/*
++ * Cloud-build patch for ZTE ZXHN F7615MV30: stock mtd0 reserves
++ * [0x200000, 0x220000) for the factory "F7615MV30 BootWeb" recovery uImage
++ * (load/ep 0x008f0000). The generic 3m profile assumes that guard1 band is
++ * blank, so --check/--flash fail closed on virgin factory hardware.
++ * Recognize the genuine factory blob and keep it strictly read-only:
++ * is_block_in_write_fence() already forbids erasing guard1, and the
++ * post-construction invariant below proves it is byte-identical.
++ */
++static bool is_factory_f7615mv30_bootweb(const uint8_t *p, uint32_t avail)
++{
++	uint8_t hdr[UIMG_HDR_LEN];
++	uint32_t dsz;
++
++	if (avail < UIMG_HDR_LEN || rd_be32(p + 0) != UIMG_MAGIC)
++		return false;
++	if (rd_be32(p + 16) != 0x008f0000U || rd_be32(p + 20) != 0x008f0000U)
++		return false;
++	dsz = rd_be32(p + 12);
++	if (dsz == 0U || (uint64_t)dsz + UIMG_HDR_LEN > avail)
++		return false;
++	memcpy(hdr, p, sizeof(hdr));
++	memset(hdr + 4, 0, 4);
++	if (calc_crc32(hdr, sizeof(hdr)) != rd_be32(p + 4))
++		return false;
++	return memcmp(p + 32, "F7615MV30 BootWeb", 17) == 0;
++}
++
+ static const char *find_env_val(const struct boot_audit *a, const char *key);
+ 
+ /*
+@@ -1447,6 +1475,14 @@ static int audit_boot_image(const uint8_t *img, uint32_t img_size,
+ 				continue;
+ 			if (is_all_ff(img + gs, ge - gs))
+ 				continue;
++			if (strncmp(ZWRT_INST_BOARD, "f7615mv30", 9) == 0 &&
++			    a->prof == &PROF_3M && gs == 0x200000U &&
++			    ge == 0x220000U &&
++			    is_factory_f7615mv30_bootweb(img + gs, ge - gs)) {
++				fprintf(stderr, "NOTICE    : Factory F7615MV30 BootWeb uImage @ "
++						"[0x200000..0x220000) preserved read-only\n");
++				continue;
++			}
+ 			if (a->prof == &PROF_2M_512K &&
+ 			    gs == a->prof->cfg_pool_off && a->has_cfg_pool)
+ 				continue;
+@@ -2464,6 +2500,15 @@ int main(int argc, char **argv)
+ 		free(bk);
+ 	}
+ 
++	/* Cloud-build invariant: factory BootWeb region is never modified */
++	if (strncmp(ZWRT_INST_BOARD, "f7615mv30", 9) == 0 &&
++	    memcmp(cur_img + 0x200000U, want_img + 0x200000U, 0x20000U) != 0) {
++		fprintf(stderr, "FAIL-CLOSED: Factory F7615MV30 BootWeb region would be "
++				"modified — aborting!\n");
++		free_audit_env(&audit);
++		goto fail;
++	}
++
+ 	/* Hard immutable-zone proof before self-audit or touching flash */
+ 	if (memcmp(cur_img, want_img, target.erasesize) != 0) {
+ 		fprintf(stderr, "INTERNAL BUG: Block 0 [0..0x%x) modified — aborting!\n",
