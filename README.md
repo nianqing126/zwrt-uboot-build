@@ -15,7 +15,7 @@
 | Skyworth SK-D847N | `zwrt-uboot-install-sk_d847n` | 正式版，作者已内置现成配置，**待真机首测** |
 | ZTE F7615MV30 | `zwrt-uboot-install-f7615mv30` | 正式版 + BootWeb 保留区补丁，原厂未改 U-Boot 可直接 `--check` / `--flash`，原厂 `F7615MV30 BootWeb` 恢复镜像原样保留；内存版已真机验证正常 |
 | ZTE G7615 V1 移动版（CM） | `zwrt-uboot-install-g7615` | 上游主线 `g7615` 配置（compatible `zte,g7615`）+ 云编译 GPIO54 补丁，冷启动 Wi-Fi 正常；分区 12M kernel + 229M UBI |
-| Skyworth SK-D849N 移动版（CM） | `zwrt-uboot-install-d849n_probe` | **只读探针版 PROBE-RO**：0 字节写 Flash、开机无条件进 WebUI，用于零风险摸底 |
+| Skyworth SK-D849N 移动版（CM） | `zwrt-uboot-install-d849n` | **正式版**：与已验证探针版同一套注入 DTS，compatible `skyworth,sk-d849n`（与大分区仓 849n-cm 固件一致）；另提供 `zwrt-uboot-install-d849n_probe` 只读探针版 |
 | Skyworth SK-D849N 联通版（CU） | `zwrt-uboot-install-d849n_cu` | 正式版，上游原生 `d849n_cu`（`skyworth,sk-d849n-cu`），分区与 `sk-d849n-cu-zwrt-next` 固件仓一致；另提供 `zwrt-uboot-install-d849n_cu_probe` 只读探针版 |
 
 > 联通版 `849n-cu` 的 ZWRT **固件**仍走独立的 `sk-d849n-cu-zwrt-next` 仓库；本仓只负责其链式引导 U-Boot。
@@ -65,7 +65,7 @@
 2. **网络远程拦截（免起身按键）**：5 秒窗口内 LAN 网线在线时，U-Boot 自动监听 **UDP `:37541`** 拦截包，发包即可触发。
 3. **零磨损 Warm-Cookie 热重启**：Linux 下向 `/chosen/zwrt,warm-cookie` 对应的保留物理地址写入 `"SYZH"` 标记后 `reboot`，下次重启**零 Flash 写入**直进 WebUI（`ZX279133`：`0x8f9fff80`；`ZX279132`：`0x9fffff80`）。
 4. **TTL 串口打断**：5 秒窗口内串口按 **Enter / 空格**（或任意可见字符）直接进 WebUI Failsafe；按 **`Ctrl-C`** 则退回 U-Boot CLI。
-5. **只读探针版（`*_probe`）**：`100%` 锁死 Flash 写操作，且**开机无条件自动进 WebUI**，专用于新机型上电摸底（本仓 `zwrt-uboot-install-d849n_probe` 即为此类）。
+5. **只读探针版（`*_probe`）**：`100%` 锁死 Flash 写操作，且**开机无条件自动进 WebUI**，专用于新机型上电摸底（本仓 `zwrt-uboot-install-d849n_probe`、`d849n_cu_probe` 即为此类）。
 
 ### 3.3 进入恢复模式后的连接与常用命令
 
@@ -197,7 +197,7 @@ reset
 
 在 `Actions → 编译 ZWRT U-Boot（D847N / F7615MV30 / D849N-CM / D849N-CU）→ Run workflow` 手动触发：
 
-- `boards`：默认 `sk_d847n f7615mv30 g7615 d849n_probe d849n_cu d849n_cu_probe`（`_probe` 为只读探针版；只编译 F7615MV30 可填 `f7615mv30`）
+- `boards`：默认 `sk_d847n f7615mv30 g7615 d849n d849n_probe d849n_cu d849n_cu_probe`（`d849n` 为 849 移动版正式版，`_probe` 为只读探针版；只编译 849 移动版正式版可填 `d849n`）
 - `uboot_ref`：上游分支/标签，默认 `main`
 - `note`：可选的 Release 备注
 

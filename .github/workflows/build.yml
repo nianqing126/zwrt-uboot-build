@@ -6,7 +6,7 @@ on:
       boards:
         description: "编译目标（BOARDS_FILTER；正式版用机型 slug，测试版加 _probe）"
         required: true
-        default: "sk_d847n f7615mv30 g7615 d849n_probe d849n_cu d849n_cu_probe"
+        default: "sk_d847n f7615mv30 g7615 d849n d849n_probe d849n_cu d849n_cu_probe"
       uboot_ref:
         description: "上游 zwrt-uboot 分支/标签（默认 main）"
         required: false
@@ -117,12 +117,12 @@ jobs:
             echo "| SK-D847N | \`zwrt-uboot-install-sk_d847n\` | 正式版，作者已内置现成配置（待真机验证） |"
             echo "| ZTE F7615MV30 | \`zwrt-uboot-install-f7615mv30\` | 正式版 + BootWeb 保留区补丁，可在原厂未改 U-Boot 上直接 \`--check\` / \`--flash\`，原厂 BootWeb 恢复镜像原样保留（内存版已真机验证正常） |"
             echo "| ZTE G7615 V1 移动版 (CM) | \`zwrt-uboot-install-g7615\` | 上游主线 \`g7615\` 配置（兼容 \`zte,g7615\`）+ 云编译 GPIO54 补丁，冷启动 Wi-Fi 正常；分区 12M kernel + 229M UBI |"
-            echo "| SK-D849N 移动版 (cm) | \`zwrt-uboot-install-d849n_probe\` | **只读探针测试版 PROBE-RO**：0 字节写 Flash、开机无条件进 WebUI，用于零风险摸底 |"
+            echo "| SK-D849N 移动版 (cm) | \`zwrt-uboot-install-d849n\` | **正式版**：与已验证探针版同一套注入 DTS，compatible \`skyworth,sk-d849n\`（与大分区仓 849n-cm 固件一致）；\`d849n_probe\` 为只读探针版 PROBE-RO（0 字节写 Flash、无条件进 WebUI） |"
             echo "| SK-D849N 联通版 (cu) | \`zwrt-uboot-install-d849n_cu\` | 正式版，上游原生 \`d849n_cu\` 配置（compatible \`skyworth,sk-d849n-cu\`），分区与 \`sk-d849n-cu-zwrt-next\` 固件仓一致；\`_probe\` 为只读探针版 |"
             echo ""
             echo "### 使用要点"
             echo "1. 安装器为零依赖静态 ARM64 ELF，内嵌对应机型 \`.uimg\`，按 \`/proc/device-tree/compatible\` 防误刷校验。"
-            echo "2. 各机型均属「推演适配、待真机首测」，**务必先跑 \`d849n_probe\` / \`d849n_cu_probe\` 探针版或用 TTL \`tftpboot 0x89200000\` 纯内存试跑**，确认 Flash 识别、网口/WebUI、内核引导正常后再刷正式版安装器。"
+            echo "2. 新机型**务必先跑 \`d849n_probe\` / \`d849n_cu_probe\` 探针版或用 TTL \`tftpboot 0x89200000\` 纯内存试跑**，确认 Flash 识别、网口/WebUI 正常后再刷正式版安装器。"
             echo "3. 这是第二阶段链式引导，原厂 Stage-1/2 不动；双槽失效自动回退原厂系统，支持 \`--uninstall\` / \`--rollback\` 还原。"
             echo "4. \`d849n_cu\` 的只读写栅栏覆盖 \`0x01800000..0x02000000\`（\`others\`/\`wlan\`/\`parameter tags\` 夹层分区），不会碰这些原厂只读分区。"
             echo "5. \`g7615\` 的 GPIO54 补丁来自 PR #22，尚未合入作者主线，因此只在云编译阶段动态打入；升级上游后若补丁不再适用，工作流会直接失败提醒同步。"
