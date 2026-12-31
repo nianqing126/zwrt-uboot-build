@@ -9,7 +9,7 @@ index 02c8319a..52abc6a0 100644
 +/*
 + * Cloud-build patch for ZTE ZXHN F7615MV30: stock mtd0 reserves
 + * [0x200000, 0x220000) for the factory "F7615MV30 BootWeb" recovery uImage
-+ * (load/ep 0x008f0000). The generic 3m profile assumes that guard1 band is
++ * (load/ep 0x8f000000). The generic 3m profile assumes that guard1 band is
 + * blank, so --check/--flash fail closed on virgin factory hardware.
 + * Recognize the genuine factory blob and keep it strictly read-only:
 + * is_block_in_write_fence() already forbids erasing guard1, and the
@@ -22,7 +22,7 @@ index 02c8319a..52abc6a0 100644
 +
 +	if (avail < UIMG_HDR_LEN || rd_be32(p + 0) != UIMG_MAGIC)
 +		return false;
-+	if (rd_be32(p + 16) != 0x008f0000U || rd_be32(p + 20) != 0x008f0000U)
++	if (rd_be32(p + 16) != 0x8f000000U || rd_be32(p + 20) != 0x8f000000U)
 +		return false;
 +	dsz = rd_be32(p + 12);
 +	if (dsz == 0U || (uint64_t)dsz + UIMG_HDR_LEN > avail)
